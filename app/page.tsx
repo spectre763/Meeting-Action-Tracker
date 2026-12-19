@@ -137,33 +137,56 @@ export default function Page() {
   async function extract() {
     B(true);
     G("");
-    let result: { tasks: Partial<Task>[]; mode: string };
-    try {
-      const r = await fetch("/api/extract", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ notes, today: day() }),
-        signal: AbortSignal.timeout(10000),
-      });
-      result = (await r.json()) as typeof result;
-      if (!Array.isArray(result.tasks)) throw Error();
-    } catch {
-      result = { tasks: parse(notes), mode: "Offline rules" };
-    }
-    if (ai === "available" && result.mode.toLowerCase().includes("rules")) {
+    const today = day();
+    let result: { tasks: Partial<Task>[]; mode: string } | undefined;
+    let fallback = "";
+    const model = nano();
+    if (model && ai !== "installing") {
       try {
-        result = {
-          tasks: await localTasks(nano(), notes, day()),
-          mode: "Gemini Nano · On device",
-        };
-      } catch {
-        /* Retain server or browser rule results. */
+        const availability = await model.availability();
+        setAI(availability);
+        if (availability === "available") {
+          G("Extracting with Gemini Nano…");
+          const tasks = await localTasks(model, notes, today);
+          result = { tasks, mode: "Gemini Nano · On device" };
+        } else fallback = "Gemini Nano: " + availability;
+      } catch (error) {
+        fallback =
+          error instanceof Error &&
+          error.message.startsWith("Gemini Nano failed during")
+            ? error.message
+            : "Gemini Nano availability check failed";
       }
+    } else
+      fallback = model
+        ? "Gemini Nano is installing"
+        : "Gemini Nano API unavailable";
+    if (!result) {
+      G(fallback + ". Trying the server…");
+      try {
+        const r = await fetch("/api/extract", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ notes, today }),
+          signal: AbortSignal.timeout(10000),
+        });
+        const data = (await r.json()) as {
+          tasks: Partial<Task>[];
+          mode: string;
+        };
+        if (!r.ok || !Array.isArray(data.tasks)) throw Error();
+        result = data;
+      } catch {
+        result = { tasks: parse(notes, today), mode: "Offline rules" };
+      }
+      result.mode += " · " + fallback;
     }
+    G("");
     B(false);
     if (!result.tasks.length)
       return G(
-        "No actions found. Try “Priya will send the report by Friday” or add a task manually.",
+        result.mode +
+          " · No actions found. Try “Priya will send the report by Friday” or add a task manually.",
       );
     open(
       result.tasks.map((t) => ({ ...blank(), ...t })),
@@ -313,7 +336,7 @@ export default function Page() {
               />
               <div className="row">
                 <div className="muted" aria-live="polite">
-                  {ai === "available" && <b>Gemini Nano ready · </b>}
+                  {ai === "available" && !busy && <b>Gemini Nano ready · </b>}
                   {["downloadable", "downloading"].includes(ai) && (
                     <button className="link" disabled={busy} onClick={enable}>
                       Enable Gemini Nano (large download)

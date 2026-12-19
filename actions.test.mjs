@@ -176,3 +176,35 @@ test("model default corrected by uniquely matching section labels", async () => 
   );
   assert.equal(row.status, "Completed");
 });
+test("Nano retries rejected constraints with a fresh plain session", async () => {
+  let sessions = 0;
+  const model = {
+    create: async () => {
+      sessions++;
+      return {
+        destroy() {},
+        prompt: async (text, options) => {
+          if (options.responseConstraint)
+            throw new DOMException("bad schema", "NotSupportedError");
+          assert.ok(text.includes("my notes"));
+          return JSON.stringify({ tasks: [fixture] });
+        },
+      };
+    },
+  };
+  assert.deepEqual(await localTasks(model, "my notes", "2026-12-19"), [
+    fixture,
+  ]);
+  assert.equal(sessions, 2);
+});
+test("Nano failures report the stage without leaking notes", async () => {
+  const model = {
+    create: async () => {
+      throw new DOMException("private notes", "NotAllowedError");
+    },
+  };
+  await assert.rejects(
+    localTasks(model, "private notes", "2026-12-19"),
+    /^Error: Gemini Nano failed during session creation \(permission denied\)$/,
+  );
+});
