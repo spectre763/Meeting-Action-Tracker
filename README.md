@@ -11,3 +11,7 @@ Select Try sample notes, extract tasks, review their fields and add them. Click 
 - app/page.tsx stores tasks and meeting history in this browser under minute.v1. No shared database or account sync. Clearing browser data removes the board.
 - app/api/extract/route.ts accepts up to 12,000 characters and the browser's local date. Set OPENAI_API_KEY as a server-side Worker secret to enable model extraction. Never commit keys. With a key, notes go to OpenAI. Configure rate limits and spending controls before enabling on a public instance.
 - lib/actions.mjs runs on missing key, timeout or invalid model output and in the browser if the route fails. Rules recognize common action verbs, assignments, status markers and dates. Numeric slash dates use day/month. Weekdays resolve to the next matching day including today. Ambiguous wording and multiple actions in a sentence may need correction in review.
+
+## Model selection
+
+The server tries GPT-4o mini with strict JSON schema when configured. If the service is unavailable or has no key, the browser attempts built-in Gemini Nano when ready. Supported browsers can show an Enable Gemini Nano button for an optional large model download. Extraction remains available during setup. If neither model works, the rule parser supplies the review list. Review labels identify the actual source. Notes still reach the application API first. The local model requires no user API token. Model tests use simulated providers.

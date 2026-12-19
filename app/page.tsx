@@ -58,6 +58,13 @@ function fmt(d: string) {
       })
     : "No deadline";
 }
+import { localTasks } from "../lib/model.mjs";
+type Nano = {
+  availability: () => Promise<string>;
+  create: (options?: object) => Promise<{ destroy: () => void }>;
+};
+const nano = () =>
+  (globalThis as typeof globalThis & { LanguageModel?: Nano }).LanguageModel;
 const key = "minute.v1";
 export default function Page() {
   const [tasks, T] = useState<Task[]>([]),
@@ -70,6 +77,27 @@ export default function Page() {
     [msg, G] = useState(""),
     [filter, F] = useState(""),
     [saved, S] = useState(true);
+  const [ai, setAI] = useState("checking");
+  useEffect(() => {
+    nano()
+      ?.availability()
+      .then(setAI)
+      .catch(() => setAI("unavailable"));
+    if (!nano()) setAI("unavailable");
+  }, []);
+  async function enable() {
+    setAI("installing");
+    try {
+      const session = await nano()!.create({
+        signal: AbortSignal.timeout(600000),
+      });
+      session.destroy();
+      setAI("available");
+    } catch {
+      setAI("downloadable");
+      G("Model setup failed. You can still extract tasks.");
+    }
+  }
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     try {
@@ -121,6 +149,16 @@ export default function Page() {
       if (!Array.isArray(result.tasks)) throw Error();
     } catch {
       result = { tasks: parse(notes), mode: "Offline rules" };
+    }
+    if (ai === "available" && result.mode.toLowerCase().includes("rules")) {
+      try {
+        result = {
+          tasks: await localTasks(nano(), notes, day()),
+          mode: "Gemini Nano · On device",
+        };
+      } catch {
+        /* Retain server or browser rule results. */
+      }
     }
     B(false);
     if (!result.tasks.length)
@@ -274,12 +312,19 @@ export default function Page() {
                 }
               />
               <div className="row">
-                <span className="muted">
+                <div className="muted" aria-live="polite">
+                  {ai === "available" && <b>Gemini Nano ready · </b>}
+                  {["downloadable", "downloading"].includes(ai) && (
+                    <button className="link" disabled={busy} onClick={enable}>
+                      Enable Gemini Nano (large download)
+                    </button>
+                  )}
+                  {ai === "installing" && <b>Setting up Gemini Nano… </b>}
                   {msg ||
                     (notes
                       ? notes.length + " / 12,000 characters"
                       : "Include names and deadlines for best results.")}
-                </span>
+                </div>
                 <button
                   className="primary"
                   disabled={busy}
