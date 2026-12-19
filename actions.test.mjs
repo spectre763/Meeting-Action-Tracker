@@ -99,3 +99,80 @@ test("local model receives notes and constraints", async () => {
   };
   assert.deepEqual(await localTasks(model, "notes", "2026-12-19"), [fixture]);
 });
+
+const statuses = (text) => extract(text).map((t) => t.status);
+const lanes = ["To Do", "In Progress", "Completed"];
+test("future, present continuous, and past reports", () => {
+  const rows = extract(
+    "Priya will book the room. Alex is preparing slides by Friday. Sam has sent the report.",
+  );
+  assert.deepEqual(
+    rows.map((t) => t.status),
+    lanes,
+  );
+  assert.deepEqual(
+    rows.map((t) => t.owner),
+    ["Priya", "Alex", "Sam"],
+  );
+  assert.equal(rows[1].deadline, "2026-12-25");
+});
+test("section headings apply to list items only", () => {
+  assert.deepEqual(
+    statuses(
+      "## To Do\n- Book meeting\n**In Progress:**\n- Mia: Test checkout\n- API integration\nCompleted:\n- Jo: Fix login",
+    ),
+    [lanes[0], lanes[1], lanes[1], lanes[2]],
+  );
+});
+test("checkboxes and inline labels", () => {
+  assert.deepEqual(
+    statuses("- [ ] Ping finance\n- [~] Wireframes\n- [x] Deploy release"),
+    lanes,
+  );
+  assert.deepEqual(
+    statuses("To Do: invoice\n[In Progress] testing\n✅ report"),
+    lanes,
+  );
+  assert.deepEqual(
+    statuses(
+      "Priya: Prepare deck - pending\nAlex: Review PR (in progress)\nSam: Fix bug | Status: Completed",
+    ),
+    lanes,
+  );
+});
+test("future or negative wording is not evidence of completion", () => {
+  assert.deepEqual(
+    statuses(
+      "Mia: not started yet. Jo: not completed. Ana: will be done tomorrow. Send updated proposal.",
+    ),
+    Array(4).fill("To Do"),
+  );
+});
+test("separate clauses and progress verbs", () => {
+  assert.deepEqual(
+    statuses(
+      "Jo will draft slides, Mia is testing the API and Dev has deployed the update.",
+    ),
+    lanes,
+  );
+  assert.deepEqual(
+    statuses(
+      "Alex has been working on login. Priya has already submitted the report.",
+    ),
+    lanes.slice(1),
+  );
+});
+test("model default corrected by uniquely matching section labels", async () => {
+  const model = {
+    create: async () => ({
+      prompt: async () => JSON.stringify({ tasks: [fixture] }),
+      destroy() {},
+    }),
+  };
+  const [row] = await localTasks(
+    model,
+    "Completed:\nAsha: Share report",
+    "2026-12-19",
+  );
+  assert.equal(row.status, "Completed");
+});
